@@ -37,12 +37,13 @@
 </head>
 <body>
 <h1>ardi 足裏ライブ（スマホ）</h1>
-<p class="lead">スマホから直接インソールにつなぎます。踏んだところが緑→赤で広がります。<span style="opacity:.5;font-size:11px">（版 v4）</span></p>
+<p class="lead">スマホから直接インソールにつなぎます。踏んだところが緑→赤で広がります。<span style="opacity:.5;font-size:11px">（版 v5）</span></p>
 <div class="legend"><span>軽い</span><span class="bar"></span><span>強い</span></div>
 <div class="btns">
  <button id="bL" onclick="connect('left')">左足をつなぐ</button>
  <button id="bR" onclick="connect('right')">右足をつなぐ</button>
 </div>
+<div class="btns" style="margin-top:0"><button onclick="connect('left','all')" style="font-size:12px;padding:7px;background:#24221d">出ないとき：全部出す（左）</button><button onclick="connect('right','all')" style="font-size:12px;padding:7px;background:#24221d">出ないとき：全部出す（右）</button></div>
 <div class="btns"><button id="bRe" onclick="reconnectSaved()" style="max-width:300px;background:#332f27">🔁 前回のインソールにつなぐ</button></div>
 <div id="err"></div>
 <div class="btns">
@@ -63,7 +64,7 @@
  <div class="foot" id="footRight"></div>
 </div>
 <div class="note">
- ■ <b>iPhone（Bluefy）では一覧に周りの機器が全部出ます</b>（Bluefyは名前で絞ると一覧を開けずに止まるため）。<b>ardi_S_left / ardi_S_right の行があればそれ</b>。名前が読めないときは、一覧を開いて2秒待つ（周りの機器が先に並ぶ）→ そこで<b>インソールをぐっと踏む</b>→ <b>新しく出てきた行</b>がインソールです。違う機器を選んでも「インソールではない」と出るだけなので、安心して試せます。左右は自動で見分けます。<br>
+ ■ <b>iPhone（Bluefy）</b>：「左足／右足をつなぐ」は<b>インソールだけ</b>を一覧に出します。<b>空のときは、インソールが寝ているか、ほかの機器（PC・公式アプリ）につながったまま</b>です。① 公式アプリを完全に閉じる ② iPhoneの「設定→Bluetooth」で ardi が「接続済み」なら ⓘ→「このデバイスの登録を解除」③ インソールを何度か踏む、のあとにもう一度。それでも空なら「出ないとき：全部出す」→ <b>左は BB064D53…、右は 50015DA1… で始まる行</b>（このiPhoneでの番号）か、ardi_S_ の行を選ぶ。違う機器を選んでも「インソールではない」と出るだけです<br>
  ■ <b>一度つなげば次からラク</b>：成功後は「🔁 前回のインソールにつなぐ」を押すだけ（一覧は出ません。踏んで起こしてから押す）。<br>
  ■ <b>Android</b>：Chrome でこのページを開けば、名前（ardi_S_left など）で出るので簡単です。<br>
  ■ <b>iPhone</b>：Safari は非対応。<b>Bluefy</b> というブラウザアプリでこのページを開いてください。<br>
@@ -217,15 +218,17 @@ async function beginStream(dev,server,svc,pressedSide){
 }
 
 // 一覧の出し方。Bluefy（iPhone）は namePrefix で絞ると一覧を開かずに「2」で止まる＝iPhoneは全部表示にする。
-function requestOpts(){
- return IS_IOS?{acceptAllDevices:true,optionalServices:[NUS]}:{filters:[{namePrefix:"ardi"}],optionalServices:[NUS]};
+function requestOpts(mode){
+ if(mode==="all") return {acceptAllDevices:true,optionalServices:[NUS]};
+ // iPhone（Bluefy）はインソールのサービス番号で絞る＝インソールだけが出る。それ以外は名前で絞る。
+ return IS_IOS?{filters:[{services:[NUS]}],optionalServices:[NUS]}:{filters:[{namePrefix:"ardi"}],optionalServices:[NUS]};
 }
-async function connect(side){
+async function connect(side,mode){
  const err=document.getElementById("err"); err.textContent="";
  if(!navigator.bluetooth){err.textContent="このブラウザはWeb Bluetooth非対応です（iPhoneはBluefyを使ってください）";return;}
  try{
   document.getElementById("st_"+side).textContent="さがしています…（一覧を開いたままインソールを踏んで起こす）";
-  const dev=await navigator.bluetooth.requestDevice(requestOpts());
+  const dev=await navigator.bluetooth.requestDevice(requestOpts(mode));
   document.getElementById("st_"+side).textContent="接続中…";
   const server=await dev.gatt.connect();
   let svc;
@@ -295,7 +298,7 @@ function errText(e){ if(e==null)return String(e);
  return "name="+(e.name||"")+" message="+(e.message||"")+" code="+(e.code!==undefined?e.code:"")+" typeof="+(typeof e)+" str="+String(e); }
 async function diagHead(){
  const el=document.getElementById("dlog"); if(el.textContent)return;
- dlog("版 v4 / "+navigator.userAgent);
+ dlog("版 v5 / "+navigator.userAgent);
  dlog("bluetooth="+!!navigator.bluetooth+" getDevices="+!!(navigator.bluetooth&&navigator.bluetooth.getDevices)+" requestLEScan="+!!(navigator.bluetooth&&navigator.bluetooth.requestLEScan)+" wakeLock="+!!navigator.wakeLock);
  try{ if(navigator.bluetooth&&navigator.bluetooth.getAvailability) dlog("getAvailability="+await navigator.bluetooth.getAvailability()); }catch(e){dlog("getAvailability エラー "+errText(e));}
 }
