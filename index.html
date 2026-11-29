@@ -37,12 +37,13 @@
 </head>
 <body>
 <h1>ardi 足裏ライブ（スマホ）</h1>
-<p class="lead">スマホから直接インソールにつなぎます。踏んだところが緑→赤で広がります。<span style="opacity:.5;font-size:11px">（版 v5）</span></p>
+<p class="lead">スマホから直接インソールにつなぎます。踏んだところが緑→赤で広がります。<span style="opacity:.5;font-size:11px">（版 v6）</span></p>
 <div class="legend"><span>軽い</span><span class="bar"></span><span>強い</span></div>
 <div class="btns">
  <button id="bL" onclick="connect('left')">左足をつなぐ</button>
  <button id="bR" onclick="connect('right')">右足をつなぐ</button>
 </div>
+<div class="btns"><button id="bAuto" onclick="autoFind()" style="max-width:360px;background:#2a3a4a">🔍 一覧を使わずに自動でさがしてつなぐ</button></div>
 <div class="btns" style="margin-top:0"><button onclick="connect('left','all')" style="font-size:12px;padding:7px;background:#24221d">出ないとき：全部出す（左）</button><button onclick="connect('right','all')" style="font-size:12px;padding:7px;background:#24221d">出ないとき：全部出す（右）</button></div>
 <div class="btns"><button id="bRe" onclick="reconnectSaved()" style="max-width:300px;background:#332f27">🔁 前回のインソールにつなぐ</button></div>
 <div id="err"></div>
@@ -248,6 +249,39 @@ async function connect(side,mode){
  }
 }
 
+// ── 一覧を使わずに、電波を聞いてインソールを自動で見つけてつなぐ（requestLEScan が使えるブラウザだけ）
+// このiPhoneでのインソールの番号（iPhoneの通信記録より。左 BB064D53… 右 50015DA1…）
+const KNOWN_IDS={"BB064D53":"left","50015DA1":"right"};
+function idSide(id){id=(id||"").toUpperCase(); for(const k in KNOWN_IDS) if(id.startsWith(k)) return KNOWN_IDS[k]; return "";}
+async function autoFind(){
+ const err=document.getElementById("err"), b=document.getElementById("bAuto"); err.textContent="";
+ if(!navigator.bluetooth){err.textContent="このブラウザはWeb Bluetooth非対応です（iPhoneはBluefyを使ってください）";return;}
+ if(!navigator.bluetooth.requestLEScan){err.textContent="このブラウザは自動でさがす機能がありません。上の『左足をつなぐ』を使ってください";return;}
+ const seen=new Set(), done=new Set(); let scan=null, found=0;
+ const on=async ev=>{
+  const d=ev.device; seen.add(d.id);
+  const nm=ev.name||d.name||""; const u=(ev.uuids||[]).join(" ").toLowerCase();
+  const side=/left/i.test(nm)?"left":/right/i.test(nm)?"right":idSide(d.id);
+  const hit=/ardi/i.test(nm)||u.indexOf("6e400001")>=0||!!idSide(d.id);
+  b.textContent="🔍 さがしています… 聞こえた機器 "+seen.size+"台・インソール "+found+"台（踏んで起こす）";
+  if(!hit||done.has(d.id))return; done.add(d.id); found++;
+  try{ const server=await d.gatt.connect(); const svc=await server.getPrimaryService(NUS);
+    await beginStream(d,server,svc,side||(st.left.conn?"right":"left")); }
+  catch(e){ done.delete(d.id); found--; err.textContent="見つけたがつながりませんでした："+(nm||d.id)+" ［"+((e&&e.name)||"")+"］"+((e&&e.message)||e); }
+  if(st.left.conn&&st.right.conn&&scan){scan.stop(); scan=null;}
+ };
+ try{
+  navigator.bluetooth.addEventListener("advertisementreceived",on);
+  scan=await navigator.bluetooth.requestLEScan({acceptAllAdvertisements:true});
+  b.textContent="🔍 さがしています…（インソールを何度か踏んで起こす）";
+  await new Promise(r=>setTimeout(r,30000));
+  if(scan){scan.stop(); scan=null;}
+ }catch(e){ err.textContent="自動でさがせませんでした［"+((e&&e.name)||"")+"］"+((e&&e.message)||e); }
+ navigator.bluetooth.removeEventListener("advertisementreceived",on);
+ b.textContent="🔍 一覧を使わずに自動でさがしてつなぐ";
+ if(!found&&!err.textContent) err.textContent="30秒さがしましたが、インソールの電波が聞こえませんでした（聞こえた機器 "+seen.size+"台）。インソールが寝ているか、PC・公式アプリにつながったままです。公式アプリを閉じ、インソールを踏んでからもう一度押してください";
+}
+
 // ── 画面を消さない（対応していれば）
 let wakeLock=null;
 async function keepAwake(){
@@ -298,7 +332,7 @@ function errText(e){ if(e==null)return String(e);
  return "name="+(e.name||"")+" message="+(e.message||"")+" code="+(e.code!==undefined?e.code:"")+" typeof="+(typeof e)+" str="+String(e); }
 async function diagHead(){
  const el=document.getElementById("dlog"); if(el.textContent)return;
- dlog("版 v5 / "+navigator.userAgent);
+ dlog("版 v6 / "+navigator.userAgent);
  dlog("bluetooth="+!!navigator.bluetooth+" getDevices="+!!(navigator.bluetooth&&navigator.bluetooth.getDevices)+" requestLEScan="+!!(navigator.bluetooth&&navigator.bluetooth.requestLEScan)+" wakeLock="+!!navigator.wakeLock);
  try{ if(navigator.bluetooth&&navigator.bluetooth.getAvailability) dlog("getAvailability="+await navigator.bluetooth.getAvailability()); }catch(e){dlog("getAvailability エラー "+errText(e));}
 }
