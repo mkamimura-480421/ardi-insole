@@ -37,7 +37,7 @@
 </head>
 <body>
 <h1>ardi 足裏ライブ（スマホ）</h1>
-<p class="lead">スマホから直接インソールにつなぎます。踏んだところが緑→赤で広がります。<span style="opacity:.5;font-size:11px">（版 v11）</span></p>
+<p class="lead">スマホから直接インソールにつなぎます。踏んだところが緑→赤で広がります。<span style="opacity:.5;font-size:11px">（版 v12）</span></p>
 <div class="legend"><span>軽い</span><span class="bar"></span><span>強い</span></div>
 <div class="btns">
  <button id="bL" onclick="connect('left')">左足をつなぐ</button>
@@ -107,17 +107,18 @@ const st={left:{dev:ZONES.map(_=>0),peaks:ZONES.map(_=>0),base:null,pkts:0,buf:n
 function footSvg(side){
  const mirror=side==="left";
  const tr=mirror?` transform="translate(${FW},0) scale(-1,1)"`:"";
- let blobs="",marks="";
+ let blobs="",marks="",grads="";
  ZONES.forEach((z,i)=>{const cx=(z.x*FW).toFixed(1),cy=(z.y*FH).toFixed(1);
-  blobs+=`<circle class="blob" data-i="${i}" cx="${cx}" cy="${cy}" r="10" fill="#ffcf4d" fill-opacity="0"/>`;
+  grads+=`<radialGradient id="rg_${side}_${i}"><stop offset="0" stop-color="#ffcf4d" stop-opacity="0.95"/><stop offset="0.55" stop-color="#ffcf4d" stop-opacity="0.6"/><stop offset="1" stop-color="#ffcf4d" stop-opacity="0"/></radialGradient>`;
+  blobs+=`<circle class="blob" data-i="${i}" cx="${cx}" cy="${cy}" r="10" fill="url(#rg_${side}_${i})" opacity="0"/>`;
   marks+=`<circle class="mark" cx="${cx}" cy="${cy}" r="3"/>`;});
  return `<svg viewBox="-4 -4 ${FW+8} ${FH+8}">`
   +`<defs><clipPath id="clip_${side}"><path d="${OUTLINE}"${tr}/></clipPath>`
-  +`<filter id="blur_${side}" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="7"/></filter></defs>`
+  +grads+`</defs>`
   +`<path class="outline" d="${OUTLINE}"${tr}/>`
-  +`<g id="g_${side}" clip-path="url(#clip_${side})"><g${tr} filter="url(#blur_${side})">${blobs}</g>`
+  +`<g id="g_${side}" clip-path="url(#clip_${side})"><g${tr}>${blobs}</g>`
   +`<circle class="cop" cx="50" cy="50" r="6" opacity="0"${tr}/></g>`
-  +`<path class="outline" d="${OUTLINE}"${tr} fill="none"/>`
+  +`<path class="outline" d="${OUTLINE}"${tr} style="fill:none"/>`
   +`<g${tr}>${marks}</g></svg>`
   +`<div class="lab">${mirror?"左足":"右足"}</div><div class="st" id="st_${side}">未接続</div>`;
 }
@@ -153,8 +154,9 @@ function draw(side){
  for(let i=0;i<ZONES.length;i++)S.peaks[i]=Math.max(S.peaks[i]*DECAY,S.dev[i]||0);
  const top=Math.max(...S.peaks,1e-6); let tot=0,cx=0,cy=0;
  g.querySelectorAll(".blob").forEach(bl=>{const i=+bl.dataset.i; const lv=Math.min(1,(S.dev[i]||0)/top);
-  bl.setAttribute("r",(10+lv*34).toFixed(1));
-  bl.setAttribute("fill",heat(lv)); bl.setAttribute("fill-opacity",(lv<0.04?0:Math.min(0.9,0.3+lv*0.6)).toFixed(2));
+  bl.setAttribute("r",(14+lv*34).toFixed(1)); const col=heat(lv);
+  document.querySelectorAll("#rg_"+side+"_"+i+" stop").forEach(sp=>sp.setAttribute("stop-color",col));
+  bl.setAttribute("opacity",(lv<0.04?0:Math.min(1,0.45+lv*0.55)).toFixed(2));
   tot+=S.dev[i]||0; cx+=ZONES[i].x*FW*(S.dev[i]||0); cy+=ZONES[i].y*FH*(S.dev[i]||0);});
  const cop=g.querySelector(".cop");
  if(tot>top*0.3){cop.setAttribute("cx",(cx/tot).toFixed(1));cop.setAttribute("cy",(cy/tot).toFixed(1));cop.setAttribute("opacity",1);}
@@ -244,7 +246,7 @@ async function connect(side,mode){
   await beginStream(dev,server,svc,side);
  }catch(e){
    const nm=(e&&e.name)||"";
-   if(nm==="NotFoundError"){
+   if(nm==="NotFoundError"||typeof e==="number"){
      err.textContent="一覧で選ばれませんでした（または一覧にインソールが出ませんでした）。① PCのBluetoothをオフにする（PCが先に握っていると出ません）② インソールを踏んで起こす ③ もう一度『つなぐ』を押す、の順でお試しください。";
    }else{
      err.textContent="つながりませんでした［種類:"+(nm||typeof e)+"］: "+((e&&e.message)||String(e))+"（下の🔧診断の結果を送ってください）";
@@ -351,7 +353,7 @@ function errText(e){ if(e==null)return String(e);
  return "name="+(e.name||"")+" message="+(e.message||"")+" code="+(e.code!==undefined?e.code:"")+" typeof="+(typeof e)+" str="+String(e); }
 async function diagHead(){
  const el=document.getElementById("dlog"); if(el.textContent)return;
- dlog("版 v11 / "+navigator.userAgent);
+ dlog("版 v12 / "+navigator.userAgent);
  dlog("bluetooth="+!!navigator.bluetooth+" getDevices="+!!(navigator.bluetooth&&navigator.bluetooth.getDevices)+" requestLEScan="+!!(navigator.bluetooth&&navigator.bluetooth.requestLEScan)+" wakeLock="+!!navigator.wakeLock);
  try{ if(navigator.bluetooth&&navigator.bluetooth.getAvailability) dlog("getAvailability="+await navigator.bluetooth.getAvailability()); }catch(e){dlog("getAvailability エラー "+errText(e));}
 }
