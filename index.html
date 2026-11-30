@@ -37,7 +37,7 @@
 </head>
 <body>
 <h1>ardi 足裏ライブ（スマホ）</h1>
-<p class="lead">スマホから直接インソールにつなぎます。踏んだところが緑→赤で広がります。<span style="opacity:.5;font-size:11px">（版 v14）</span></p>
+<p class="lead">スマホから直接インソールにつなぎます。踏んだところが緑→赤で広がります。<span style="opacity:.5;font-size:11px">（版 v15）</span></p>
 <div class="legend"><span>軽い</span><span class="bar"></span><span>強い</span></div>
 <div class="btns">
  <button id="bL" onclick="connect('left')">左足をつなぐ</button>
@@ -329,6 +329,7 @@ async function autoFind(){
 // ── 画面を消さない（対応していれば）
 let wakeLock=null;
 async function keepAwake(){
+ try{ if(navigator.bluetooth&&navigator.bluetooth.setScreenDimEnabled) navigator.bluetooth.setScreenDimEnabled(false); }catch(_){} // Bluefy：画面を自動で消さない
  try{ if(navigator.wakeLock&&!wakeLock){ wakeLock=await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release",()=>{wakeLock=null;}); } }catch(_){}
 }
 document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible"&&(st.left.conn||st.right.conn)) keepAwake(); });
@@ -376,7 +377,7 @@ function errText(e){ if(e==null)return String(e);
  return "name="+(e.name||"")+" message="+(e.message||"")+" code="+(e.code!==undefined?e.code:"")+" typeof="+(typeof e)+" str="+String(e); }
 async function diagHead(){
  const el=document.getElementById("dlog"); if(el.textContent)return;
- dlog("版 v14 / "+navigator.userAgent);
+ dlog("版 v15 / "+navigator.userAgent);
  dlog("bluetooth="+!!navigator.bluetooth+" getDevices="+!!(navigator.bluetooth&&navigator.bluetooth.getDevices)+" requestLEScan="+!!(navigator.bluetooth&&navigator.bluetooth.requestLEScan)+" wakeLock="+!!navigator.wakeLock);
  try{ if(navigator.bluetooth&&navigator.bluetooth.getAvailability) dlog("getAvailability="+await navigator.bluetooth.getAvailability()); }catch(e){dlog("getAvailability エラー "+errText(e));}
 }
