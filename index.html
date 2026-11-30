@@ -37,7 +37,7 @@
 </head>
 <body>
 <h1>ardi 足裏ライブ（スマホ）</h1>
-<p class="lead">スマホから直接インソールにつなぎます。踏んだところが緑→赤で広がります。<span style="opacity:.5;font-size:11px">（版 v12）</span></p>
+<p class="lead">スマホから直接インソールにつなぎます。踏んだところが緑→赤で広がります。<span style="opacity:.5;font-size:11px">（版 v13）</span></p>
 <div class="legend"><span>軽い</span><span class="bar"></span><span>強い</span></div>
 <div class="btns">
  <button id="bL" onclick="connect('left')">左足をつなぐ</button>
@@ -45,7 +45,7 @@
 </div>
 <div class="btns"><button id="bAuto" onclick="autoFind()" style="max-width:360px;background:#2a3a4a">🔍 iPhoneをインソールの上に置いて自動でつなぐ</button></div>
 <div class="btns" style="margin-top:0"><button onclick="connect('left','all')" style="font-size:12px;padding:7px;background:#24221d">出ないとき：全部出す（左）</button><button onclick="connect('right','all')" style="font-size:12px;padding:7px;background:#24221d">出ないとき：全部出す（右）</button></div>
-<div class="btns"><button id="bRe" onclick="reconnectSaved()" style="max-width:300px;background:#332f27">🔁 前回のインソールにつなぐ</button></div>
+<div class="btns"><button id="bRe" onclick="reconnectSaved(false)" style="max-width:300px;background:#332f27">🔁 前回のインソールにつなぐ</button></div>
 <div id="err"></div>
 <div class="btns">
  <button id="bRec" onclick="toggleRec()" style="max-width:180px">⏺ 記録を始める</button>
@@ -247,7 +247,7 @@ async function connect(side,mode){
  }catch(e){
    const nm=(e&&e.name)||"";
    if(nm==="NotFoundError"||typeof e==="number"){
-     err.textContent="一覧で選ばれませんでした（または一覧にインソールが出ませんでした）。① PCのBluetoothをオフにする（PCが先に握っていると出ません）② インソールを踏んで起こす ③ もう一度『つなぐ』を押す、の順でお試しください。";
+     err.textContent="一覧で選ばれませんでした（または一覧にインソールが出ませんでした）。一度つないだことがあるなら「🔁 前回のインソールにつなぐ」を押してください（つながったままだと一覧には出ません）。初めてなら ① PC・nRF Connect・公式アプリを切る ② インソールを押して起こす ③ もう一度『つなぐ』を押す。";
    }else{
      err.textContent="つながりませんでした［種類:"+(nm||typeof e)+"］: "+((e&&e.message)||String(e))+"（下の🔧診断の結果を送ってください）";
    }
@@ -353,7 +353,7 @@ function errText(e){ if(e==null)return String(e);
  return "name="+(e.name||"")+" message="+(e.message||"")+" code="+(e.code!==undefined?e.code:"")+" typeof="+(typeof e)+" str="+String(e); }
 async function diagHead(){
  const el=document.getElementById("dlog"); if(el.textContent)return;
- dlog("版 v12 / "+navigator.userAgent);
+ dlog("版 v13 / "+navigator.userAgent);
  dlog("bluetooth="+!!navigator.bluetooth+" getDevices="+!!(navigator.bluetooth&&navigator.bluetooth.getDevices)+" requestLEScan="+!!(navigator.bluetooth&&navigator.bluetooth.requestLEScan)+" wakeLock="+!!navigator.wakeLock);
  try{ if(navigator.bluetooth&&navigator.bluetooth.getAvailability) dlog("getAvailability="+await navigator.bluetooth.getAvailability()); }catch(e){dlog("getAvailability エラー "+errText(e));}
 }
@@ -391,25 +391,29 @@ async function diagScan(){
 async function copyLog(){const t=document.getElementById("dlog").textContent;
  try{await navigator.clipboard.writeText(t); alert("コピーしました。LINEなどに貼り付けて送ってください");}catch(_){prompt("この文を長押しでコピーしてください",t);}}
 // 一度つないだインソールは記憶される。次回はこのボタンで一覧を出さずに再接続。
-async function reconnectSaved(){
- const err=document.getElementById("err"); err.textContent="";
+async function reconnectSaved(quiet){
+ const err=document.getElementById("err"); if(!quiet) err.textContent="";
  const re=document.getElementById("bRe");
  if(!navigator.bluetooth||!navigator.bluetooth.getDevices){
-  err.textContent="このブラウザは『前回の記憶』に未対応です。上の「左足／右足をつなぐ」から選んでください"; return; }
+  if(!quiet) err.textContent="このブラウザは『前回の記憶』に未対応です。上の「左足／右足をつなぐ」から選んでください"; return; }
  let devs=[]; try{ devs=await navigator.bluetooth.getDevices(); }catch(_){}
- if(!devs.length){ err.textContent="まだ記憶にインソールがありません。まず上のボタンから一度つないでください"; return; }
+ if(!devs.length){ if(!quiet) err.textContent="まだ記憶にインソールがありません。まず上のボタンから一度つないでください"; return; }
  re.textContent="再接続中…（インソールを踏んで起こす）";
- let ok=0;
+ let ok=0, last="";
  for(const dev of devs){
+  const want=sideOf(dev,"");
+  if(want&&st[want].conn){ok++;continue;} // もうつながっている足は飛ばす
   try{
-   const server=await dev.gatt.connect();
+   const server=await Promise.race([dev.gatt.connect(), new Promise((_,ng)=>setTimeout(()=>ng(new Error("時間切れ")),10000))]);
    let svc; try{ svc=await server.getPrimaryService(NUS); }catch(_){ try{server.disconnect();}catch(e){} continue; }
-   await beginStream(dev,server,svc,"left"); ok++;
-  }catch(_){}
+   await beginStream(dev,server,svc,want||(st.left.conn?"right":"left")); ok++;
+  }catch(e){ last=(dev.name||"")+" "+((e&&e.message)||String(e)); }
  }
  re.textContent="🔁 前回のインソールにつなぐ";
- if(!ok) err.textContent="前回のインソールにつながりませんでした。踏んで起こしてから、もう一度押してください";
+ if(!ok&&!quiet) err.textContent="前回のインソールにつながりませんでした（"+last+"）。インソールを押して起こしてから、もう一度押してください";
 }
+// ページを開いたら、覚えているインソールに自動でつなぎ直す（一覧は出ない）
+window.addEventListener("load",()=>{ setTimeout(()=>reconnectSaved(true),500); });
 </script>
 </body>
 </html>
