@@ -37,7 +37,7 @@
 </head>
 <body>
 <h1>ardi 足裏ライブ（スマホ）</h1>
-<p class="lead">スマホから直接インソールにつなぎます。踏んだところが緑→赤で広がります。<span style="opacity:.5;font-size:11px">（版 v13）</span></p>
+<p class="lead">スマホから直接インソールにつなぎます。踏んだところが緑→赤で広がります。<span style="opacity:.5;font-size:11px">（版 v14）</span></p>
 <div class="legend"><span>軽い</span><span class="bar"></span><span>強い</span></div>
 <div class="btns">
  <button id="bL" onclick="connect('left')">左足をつなぐ</button>
@@ -52,6 +52,7 @@
  <button id="bSave" onclick="saveCsv()" style="max-width:180px">💾 CSVを保存</button>
 </div>
 <div class="st" id="recSt">記録していません</div>
+<div class="st" id="gapSt" style="color:#e5b07a"></div>
 <div id="meters">
  <div><div class="mbar"><div class="mA" id="lrA"></div><div class="mB" id="lrB"></div><i class="mid"></i></div>
   <div class="mtxt"><span id="lrAt">左 --%</span><b>左右の強さ</b><span id="lrBt">右 --%</span></div></div>
@@ -71,7 +72,7 @@
  ■ <b>Android</b>：Chrome でこのページを開けば、名前（ardi_S_left など）で出るので簡単です。<br>
  ■ <b>iPhone</b>：Safari は非対応。<b>Bluefy</b> というブラウザアプリでこのページを開いてください。<br>
  ■ つながったのに光らないときは、一度しっかり足を離してから踏んでください（「踏んでいない状態」を基準にします）。<br>
- ■ <b>記録</b>：「⏺ 記録を始める」で PC版と同じ形（epoch_ms,side,6ゾーン,s0〜s11）をスマホの中に貯めます。ページを閉じても消えません。「💾 CSVを保存」でファイルにします。記録中は<b>Bluefyを開いたまま・画面をつけたまま</b>にしてください（画面が消える／別のアプリに切り替えると止まります）。
+ ■ <b>記録</b>：「⏺ 記録を始める」で PC版と同じ形（epoch_ms,side,6ゾーン,s0〜s11）をスマホの中に貯めます。ページを閉じても消えません。「💾 CSVを保存」でファイルにします。1秒に100行（PC版と同じ形）。記録中は<b>Bluefyを開いたまま・画面をつけたまま</b>にしてください（画面が消える／別のアプリに切り替えると止まり、抜けた所を画面に出します）。
 </div>
 <details style="max-width:440px;margin:0 auto 30px;text-align:left;font-size:12px;color:var(--sub)">
  <summary style="cursor:pointer;text-align:center">🔧 うまくつながらないときの診断（結果をコピーして送ってください）</summary>
@@ -133,22 +134,44 @@ function heat(level){
  else{const t=(level-0.5)/0.5; r=230; g=Math.round(220-190*t); b=Math.round(40-10*t);}
  return `rgb(${r},${g},${b})`;
 }
-function decodePressure(b){ // b:Uint8Array(188) → 12センサーの6サンプル平均
- const sums=new Array(12).fill(0), vals=[];
+function decodeSamples(b){ // b:Uint8Array(188) → 6サンプル×12センサー（1サンプル＝10ms・古い順）
+ const vals=[];
  for(let i=80;i<188;i+=3){vals.push((b[i]<<4)|(b[i+1]>>4)); vals.push(((b[i+1]&15)<<8)|b[i+2]);}
- for(let s=0;s<6;s++)for(let k=0;k<12;k++)sums[k]+=vals[s*12+k];
+ const out=[]; for(let s=0;s<6;s++) out.push(vals.slice(s*12,s*12+12)); return out;
+}
+function decodePressure(b){ // 12センサーの6サンプル平均（表示用）
+ const ss=decodeSamples(b), sums=new Array(12).fill(0);
+ for(const v of ss) for(let k=0;k<12;k++) sums[k]+=v[k];
  return sums.map(x=>x/6);
 }
+const GAP={list:[],hiddenAt:0};
 function handle(side,frame){
- const S=st[side]; const now=decodePressure(frame);
- if(S.base===null){const m=Math.max(...now); S.base=new Array(12).fill(m);}
- const raw=new Array(12);
- for(let k=0;k<12;k++){S.base[k]=Math.max(S.base[k],now[k]); const d=S.base[k]-now[k]; raw[k]=d>DEAD?d:0;}
- S.dev=ZONES.map(z=>Math.max(...z.s.map(k=>raw[k])));
+ const S=st[side], t=Date.now(), samples=decodeSamples(frame);
+ if(S.base===null){let m=0; for(const v of samples) m=Math.max(m,...v); S.base=new Array(12).fill(m);}
+ // 記録の抜け（1秒以上データが来なかった）を覚える
+ if(REC.on&&S.lastT&&t-S.lastT>1000){ GAP.list.push((side==="left"?"左":"右")+" "+fmtT(S.lastT)+"〜"+fmtT(t)+"（"+((t-S.lastT)/1000).toFixed(1)+"秒）"); showGaps(); }
+ S.lastT=t;
+ const sums=new Array(12).fill(0);
+ samples.forEach((v,si)=>{
+  const raw=new Array(12);
+  for(let k=0;k<12;k++){S.base[k]=Math.max(S.base[k],v[k]); const d=S.base[k]-v[k]; raw[k]=d>DEAD?d:0; sums[k]+=raw[k];}
+  if(REC.on){ const dev=ZONES.map(z=>Math.max(...z.s.map(k=>raw[k])));
+   REC.rows.push((t-(5-si)*10)+","+side+","+dev.map(Math.round).join(",")+","+raw.map(Math.round).join(",")); REC.n++; }
+ });
+ const avg=sums.map(x=>x/6);
+ S.dev=ZONES.map(z=>Math.max(...z.s.map(k=>avg[k])));
  S.pkts++;
- if(REC.on){REC.rows.push(Date.now()+","+side+","+S.dev.map(Math.round).join(",")+","+raw.map(Math.round).join(","));REC.n++;}
  draw(side);
 }
+function fmtT(ms){const d=new Date(ms); return pad(d.getHours())+":"+pad(d.getMinutes())+":"+pad(d.getSeconds());}
+function showGaps(){ const el=document.getElementById("gapSt"); if(!el)return;
+ el.textContent=GAP.list.length?("⚠ 記録が抜けた所："+GAP.list.slice(-4).join("／")+(GAP.list.length>4?"（ほか"+(GAP.list.length-4)+"件）":"")):""; }
+document.addEventListener("visibilitychange",()=>{
+ if(!REC.on)return;
+ if(document.visibilityState==="hidden") GAP.hiddenAt=Date.now();
+ else if(GAP.hiddenAt){ const s=((Date.now()-GAP.hiddenAt)/1000).toFixed(0); GAP.hiddenAt=0;
+  alert("画面が消えていた約"+s+"秒は、記録できていません（iPhoneは画面が消えるとページを止めます）。記録中は画面をつけたままにしてください"); }
+});
 function draw(side){
  const S=st[side], g=document.getElementById("g_"+side); if(!g)return 0;
  for(let i=0;i<ZONES.length;i++)S.peaks[i]=Math.max(S.peaks[i]*DECAY,S.dev[i]||0);
@@ -329,7 +352,7 @@ function pad(n){return String(n).padStart(2,"0");}
 function stamp(d){return d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+"_"+pad(d.getHours())+pad(d.getMinutes())+pad(d.getSeconds());}
 async function toggleRec(){
  const b=document.getElementById("bRec");
- if(!REC.on){ REC.on=true; REC.n=0; REC.start=Date.now(); REC.sess="rec_"+stamp(new Date()); b.textContent="⏹ 記録を止める"; b.classList.add("on"); keepAwake();
+ if(!REC.on){ REC.on=true; REC.n=0; REC.start=Date.now(); REC.sess="rec_"+stamp(new Date()); GAP.list=[]; showGaps(); b.textContent="⏹ 記録を止める"; b.classList.add("on"); keepAwake();
    document.getElementById("recSt").textContent="⏺ 記録を始めました"; }
  else{ REC.on=false; await flushRec(); b.textContent="⏺ 記録を始める"; b.classList.remove("on");
    document.getElementById("recSt").textContent="止めました（"+REC.n+"行）。「💾 CSVを保存」でファイルにします"; }
@@ -353,7 +376,7 @@ function errText(e){ if(e==null)return String(e);
  return "name="+(e.name||"")+" message="+(e.message||"")+" code="+(e.code!==undefined?e.code:"")+" typeof="+(typeof e)+" str="+String(e); }
 async function diagHead(){
  const el=document.getElementById("dlog"); if(el.textContent)return;
- dlog("版 v13 / "+navigator.userAgent);
+ dlog("版 v14 / "+navigator.userAgent);
  dlog("bluetooth="+!!navigator.bluetooth+" getDevices="+!!(navigator.bluetooth&&navigator.bluetooth.getDevices)+" requestLEScan="+!!(navigator.bluetooth&&navigator.bluetooth.requestLEScan)+" wakeLock="+!!navigator.wakeLock);
  try{ if(navigator.bluetooth&&navigator.bluetooth.getAvailability) dlog("getAvailability="+await navigator.bluetooth.getAvailability()); }catch(e){dlog("getAvailability エラー "+errText(e));}
 }
